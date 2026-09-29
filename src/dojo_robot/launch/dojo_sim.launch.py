@@ -74,6 +74,21 @@ def generate_launch_description():
         output='screen'
     )
 
+    # Bridge ROS 2 and Gazebo
+    bridge = Node(
+    package='ros_gz_bridge',
+    executable='parameter_bridge',
+    parameters=[
+        {
+            'config_file': os.path.join(
+                pkg_share,
+                'config',
+                'bridge.yaml'
+            )
+        }
+    ],
+    output='screen'
+)
     # Spawn robot into Gazebo
     spawn_robot = Node(
         package='ros_gz_sim',
@@ -93,9 +108,25 @@ def generate_launch_description():
         output='screen'
     )
 
+    rviz = Node(
+        package='rviz2',
+        executable='rviz2',
+        name='rviz2',
+        arguments=[
+            '-d',
+            os.path.join(
+                pkg_share,
+                'config',
+                'dojo.rviz'
+            )
+        ],
+        output='screen'
+    )
     return LaunchDescription([
         set_model_path,
         gazebo,
         robot_state_publisher,
-        spawn_robot
+        bridge,
+        spawn_robot,
+        rviz
     ])
