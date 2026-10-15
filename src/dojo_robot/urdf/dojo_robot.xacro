@@ -356,6 +356,7 @@
     <origin xyz="0 0 0.10"/>
 
   </joint>
+  
   <gazebo reference="lidar_link">
   <sensor name="lidar_sensor" type="gpu_lidar">
     <pose>0 0 0 0 0 0</pose>
@@ -392,6 +393,7 @@
     <visualize>true</visualize>
   </sensor>
 </gazebo>
+
 
 
   <!-- ========================================================= -->

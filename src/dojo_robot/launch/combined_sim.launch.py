@@ -46,6 +46,19 @@ def generate_launch_description():
         }.items()
     )
 
+    # Bridge Gazebo topics to ROS 2
+    bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        parameters=[{
+            'config_file': os.path.join(
+                dojo_share,
+                'config',
+                'bridge.yaml'
+            )
+        }],
+        output='screen'
+    )
     # Generate the Dojo robot description
     dojo_description = ParameterValue(
         Command(['xacro ', dojo_xacro]),
@@ -111,6 +124,7 @@ def generate_launch_description():
     return LaunchDescription([
         set_model_path,
         gazebo,
+        bridge,
         dojo_state_publisher,
         four_wheels_state_publisher,
         spawn_dojo,
