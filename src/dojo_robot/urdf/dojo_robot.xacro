@@ -362,7 +362,7 @@
     <pose>0 0 0 0 0 0</pose>
 
 
-    <topic>scan</topic>
+    <topic>/dojo_robot/scan</topic>
     <update_rate>10</update_rate>
 
     <ray>
@@ -394,43 +394,48 @@
   </sensor>
 </gazebo>
 
+<!-- ROS 2 control hardware interface for Dojo -->
+  <ros2_control name="DojoGazeboSystem" type="system">
+    <hardware>
+      <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+    </hardware>
 
+    <joint name="left_front_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <state_interface name="position"/>
+    </joint>
 
-  <!-- ========================================================= -->
-  <!-- GAZEBO HARMONIC DIFFERENTIAL DRIVE                        -->
-  <!-- ========================================================= -->
+    <joint name="left_rear_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <state_interface name="position"/>
+    </joint>
 
+    <joint name="right_front_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <state_interface name="position"/>
+    </joint>
+
+    <joint name="right_rear_wheel_joint">
+      <command_interface name="velocity"/>
+      <state_interface name="velocity"/>
+      <state_interface name="position"/>
+    </joint>
+  </ros2_control>
+
+  <!-- Gazebo Harmonic ROS 2 control plugin -->
   <gazebo>
-
-    <plugin
-      filename="gz-sim-diff-drive-system"
-      name="gz::sim::systems::DiffDrive">
-
-      <!-- Left side -->
-      <left_joint>left_front_wheel_joint</left_joint>
-      <left_joint>left_rear_wheel_joint</left_joint>
-
-      <!-- Right side -->
-      <right_joint>right_front_wheel_joint</right_joint>
-      <right_joint>right_rear_wheel_joint</right_joint>
-
-      <wheel_separation>${wheel_separation}</wheel_separation>
-      <wheel_radius>${wheel_radius}</wheel_radius>
-
-      <topic>cmd_vel</topic>
-
-      <odom_topic>odom</odom_topic>
-
-      <frame_id>odom</frame_id>
-      <child_frame_id>base_footprint</child_frame_id>
-
-      <odom_publish_frequency>30</odom_publish_frequency>
-
-      <max_linear_velocity>0.5</max_linear_velocity>
-      <max_angular_velocity>1.5</max_angular_velocity>
-
+    <plugin filename="gz_ros2_control-system"
+            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+      <parameters>$(find dojo_robot)/config/dojo_controllers.yaml</parameters>
+      <ros>
+        <namespace>dojo_robot</namespace>
+      </ros>
     </plugin>
-
   </gazebo>
+
+  
 
 </robot>
