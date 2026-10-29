@@ -363,6 +363,7 @@
 
 
     <topic>/dojo_robot/scan</topic>
+    <gz_frame_id>dojo_robot/lidar_link</gz_frame_id>
     <update_rate>10</update_rate>
 
     <ray>
