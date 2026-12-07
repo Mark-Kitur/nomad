@@ -1,3 +1,5 @@
+![PIC](image.jpeg)
+
 # Autonomous Waste Collection and Sorting AGV
 
 An autonomous four-wheel mobile robot developed for the Robotics Dojo competition. The system was designed to detect waste, navigate through its environment, collect objects, and transport them to designated disposal locations for sorting.
