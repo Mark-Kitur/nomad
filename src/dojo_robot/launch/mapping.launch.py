@@ -74,7 +74,7 @@ def generate_launch_description():
         output='screen'
     )
 
-    # Publish four-wheel robot TF
+    # Publish four-wheel robot TF and robot description
     four_wheels_state_publisher = Node(
         package='robot_state_publisher',
         executable='robot_state_publisher',
@@ -82,6 +82,12 @@ def generate_launch_description():
             'robot_description': four_wheels_description,
             'frame_prefix': 'four_wheels_robot/'
         }],
+        remappings=[
+            (
+                '/robot_description',
+                '/four_wheels_robot/robot_description'
+            )
+        ],
         output='screen'
     )
 
@@ -91,7 +97,7 @@ def generate_launch_description():
         executable='create',
         arguments=[
             '-topic',
-            '/robot_description',
+            '/four_wheels_robot/robot_description',
             '-name',
             'four_wheels_robot',
             '-x',
@@ -103,6 +109,8 @@ def generate_launch_description():
         ],
         output='screen'
     )
+
+    # RViz mapping configuration
     rviz_config = os.path.join(
         dojo_share,
         'rviz',

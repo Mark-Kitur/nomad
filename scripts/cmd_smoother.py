@@ -16,7 +16,7 @@ class CmdSmoother(Node):
 
         self.pub = self.create_publisher(
             TwistStamped,
-            '/velocity_controller/cmd_vel',
+            '/four_wheels_robot/velocity_controller/cmd_vel',
             10
         )
 
@@ -27,10 +27,10 @@ class CmdSmoother(Node):
         self.current_angular = 0.0
 
         self.max_linear = 0.04
-        self.max_angular = 0.20
+        self.max_angular = 0.10
 
         self.linear_step = 0.004
-        self.angular_step = 0.025
+        self.angular_step = 0.01
 
         self.timer = self.create_timer(0.05, self.update)
 
@@ -67,6 +67,7 @@ class CmdSmoother(Node):
 
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'base_link'
         msg.twist.linear.x = self.current_linear
         msg.twist.angular.z = self.current_angular
 

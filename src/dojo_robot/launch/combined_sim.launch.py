@@ -17,10 +17,11 @@ def generate_launch_description():
     four_wheels_share = get_package_share_directory('four_wheels_robot')
     ros_gz_share = get_package_share_directory('ros_gz_sim')
 
-    # Dojo game field
+    # Simple world from four_wheels_robot
     world_path = os.path.join(
-        dojo_share, 'worlds', 'gamefield.world'
+        four_wheels_share, 'world', 'simple_.sdf'
     )
+
     models_path = os.path.join(dojo_share, 'models')
 
     # Robot descriptions
@@ -73,6 +74,40 @@ def generate_launch_description():
         value_type=str
     )
 
+    # Dojo EKF
+    dojo_ekf = Node(
+        package='robot_localization',
+        executable='ekf_node',
+        name='ekf_filter_node',
+        namespace='dojo_robot',
+        output='screen',
+        parameters=[
+            os.path.join(
+                dojo_share,
+                'config',
+                'ekf.yaml'
+            ),
+            {'use_sim_time': True}
+        ]
+    )
+
+    # Four-wheel robot EKF
+    four_wheels_ekf = Node(
+        package='robot_localization',
+        executable='ekf_node',
+        name='ekf_filter_node',
+        namespace='four_wheels_robot',
+        output='screen',
+        parameters=[
+            os.path.join(
+                four_wheels_share,
+                'config',
+                'ekf.yaml'
+            ),
+            {'use_sim_time': True}
+        ]
+    )
+
     # Publish Dojo robot TF
     dojo_state_publisher = Node(
         package='robot_state_publisher',
@@ -104,9 +139,9 @@ def generate_launch_description():
         arguments=[
             '-topic', '/dojo_robot/robot_description',
             '-name', 'dojo_robot',
-            '-x', '0',
+            '-x', '-0.1',
             '-y', '0',
-            '-z', '0.05'
+            '-z', '0.30'
         ],
         output='screen'
     )
@@ -119,7 +154,7 @@ def generate_launch_description():
             '-topic', '/four_wheels_robot/robot_description',
             '-name', 'four_wheels_robot',
             '-x', '2.0',
-            '-y', '0',
+            '-y', '0.2',
             '-z', '0.30'
         ],
         output='screen'
@@ -189,14 +224,16 @@ def generate_launch_description():
             spawn_dojo_velocity_controller
         ]
     )
+
     return LaunchDescription([
         set_model_path,
         gazebo,
         bridge,
         dojo_state_publisher,
         four_wheels_state_publisher,
+        dojo_ekf,
+        four_wheels_ekf,
         spawn_dojo,
         spawn_four_wheels,
         delayed_controller_spawners
-
     ])

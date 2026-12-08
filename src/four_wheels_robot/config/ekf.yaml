@@ -1,0 +1,25 @@
+/**/ekf_filter_node:
+  ros__parameters:
+    frequency: 30.0
+    two_d_mode: true
+    publish_acceleration: false
+    publish_tf: true
+
+    map_frame: map
+    odom_frame: four_wheels_robot/odom
+    base_link_frame: four_wheels_robot/base_footprint
+    world_frame: four_wheels_robot/odom
+
+    odom0: /four_wheels_robot/velocity_controller/odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true, true, false,
+                   false, false, true,
+                   false, false, false]
+
+    imu0: /four_wheels_robot/imu
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]

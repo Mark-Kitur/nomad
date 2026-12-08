@@ -6,9 +6,10 @@ from launch_ros.actions import Node
 
 
 def generate_launch_description():
-    pkg_share = get_package_share_directory("dojo_robot")
+    four_wheels_share = get_package_share_directory("four_wheels_robot")
+
     map_file = os.path.join(
-        pkg_share, "maps", "dojo_gamefield_07m.yaml"
+        four_wheels_share, "map", "test_map.yaml"
     )
 
     return LaunchDescription([
