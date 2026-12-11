@@ -1,0 +1,1 @@
+"""Multi-robot entrance coordination package."""

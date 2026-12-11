@@ -1,0 +1,18 @@
+# Identifies the reservation or pending request this call refers to
+string area_id
+uint32 request_id
+uint32 reservation_epoch
+
+# Normal release: the clearance monitor asserts that the robot's whole
+# padded footprint is clear of the doorway.
+bool footprint_clear
+
+# Abort: cancel this robot's own request, or a confirmed reservation the
+# robot has not used. The coordinator refuses to abort while the
+# REQUEST/ACK/GRANT/CONFIRM handshake is mid-flight, because the peer
+# may already have confirmed. The caller should simply retry later.
+# For a confirmed reservation, footprint_clear must also be true.
+bool abort
+---
+bool accepted
+string message

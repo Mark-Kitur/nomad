@@ -1,0 +1,10 @@
+# enable=true : declare the peer absent and enter SOLO mode
+# enable=false: leave SOLO mode
+bool enable
+
+# Must be true. Set it only after PHYSICALLY verifying that the peer robot
+# is not in, and will not enter, any shared entrance.
+bool operator_confirms_clear
+---
+bool accepted
+string message

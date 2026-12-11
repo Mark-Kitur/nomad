@@ -1,0 +1,74 @@
+coordination:
+  map_frame: "map"
+
+  heartbeat_period_sec: 0.5
+  heartbeat_timeout_sec: 2.0
+
+  request_timeout_sec: 3.0
+  request_collection_window_sec: 0.25
+
+  # Never release an entrance merely because the peer timed out.
+  release_on_peer_timeout: false
+
+  # Geometry is provisional until checked in Gazebo.
+  geometry_validated: false
+  allow_provisional_geometry: true
+
+  # Both robots use the same rectangular footprint.
+  footprint:
+    - [0.16, 0.16]
+    - [0.16, -0.16]
+    - [-0.16, -0.16]
+    - [-0.16, 0.16]
+
+  footprint_padding: 0.03
+
+robots:
+  dojo_robot:
+    robot_id: "dojo_robot"
+    namespace: "/dojo_robot"
+    base_frame: "dojo_robot/base_footprint"
+    odom_topic: "/dojo_robot/odometry/filtered"
+
+    navigate_to_pose_action: "/dojo_robot/navigate_to_pose"
+    navigate_through_poses_action: "/dojo_robot/navigate_through_poses"
+
+    compute_path_to_pose_action: "/dojo_robot/compute_path_to_pose"
+    compute_path_through_poses_action: "/dojo_robot/compute_path_through_poses"
+
+  four_wheels_robot:
+    robot_id: "four_wheels_robot"
+    namespace: "/four_wheels_robot"
+    base_frame: "four_wheels_robot/base_footprint"
+    odom_topic: "/four_wheels_robot/odometry/filtered"
+
+    navigate_to_pose_action: "/four_wheels_robot/navigate_to_pose"
+    navigate_through_poses_action: "/four_wheels_robot/navigate_through_poses"
+
+    compute_path_to_pose_action: "/four_wheels_robot/compute_path_to_pose"
+    compute_path_through_poses_action: "/four_wheels_robot/compute_path_through_poses"
+
+areas:
+  left_space_entrance:
+    entry_line:
+      - [-5.011, 2.427]
+      - [-4.411, 2.427]
+
+    exit_line:
+      - [-5.011, 3.027]
+      - [-4.411, 3.027]
+
+    outside_staging_pose: [-4.711, 1.827, 1.5708]
+    inside_staging_pose: [-4.711, 3.027, 1.5708]
+
+  right_space_entrance:
+    entry_line:
+      - [3.489, 2.427]
+      - [4.089, 2.427]
+
+    exit_line:
+      - [3.489, 3.027]
+      - [4.089, 3.027]
+
+    outside_staging_pose: [3.789, 1.827, 1.5708]
+    inside_staging_pose: [3.789, 3.027, 1.5708]

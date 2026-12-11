@@ -1,0 +1,11 @@
+uint8 NAVIGATE_TO_POSE=0
+uint8 NAVIGATE_THROUGH_POSES=1
+
+string area_id
+uint8 navigation_type
+
+geometry_msgs/PoseStamped goal_pose
+geometry_msgs/PoseStamped[] poses
+---
+bool accepted
+string message

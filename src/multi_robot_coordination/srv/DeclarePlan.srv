@@ -1,0 +1,14 @@
+# Declare the shared entrances the robot's route will use, in route order,
+# BEFORE the journey starts. The coordinator shares the plan with the peer;
+# for every door both robots plan to use, the order of passage is fixed
+# from the two plans (shorter route distance first).
+string[] area_ids
+uint8[] directions
+float64[] distances
+
+# true: withdraw the plan (mission ended or failed). Other fields ignored.
+bool retract
+---
+bool accepted
+string message
+uint32 plan_id
