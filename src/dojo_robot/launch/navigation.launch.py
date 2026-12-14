@@ -26,16 +26,17 @@ def generate_launch_description():
     use_sim_time = LaunchConfiguration("use_sim_time")
 
     # Configuration files
-    pkg_share = get_package_share_directory("dojo_robot")
+    pkg_share_dir = get_package_share_directory("dojo_robot")
 
-    amcl_yaml = os.path.join(pkg_share, "config", "amcl.yaml")
-    nav_params = os.path.join(pkg_share, "config", "nav2_params.yaml")
+    amcl_yaml = os.path.join(pkg_share_dir, "config", "amcl.yaml")
+    nav_params = os.path.join(pkg_share_dir, "config", "nav2_params.yaml")
 
     common_parameters = [
         nav_params,
         {"use_sim_time": use_sim_time}
     ]
 
+    # AMCL
     amcl_node = Node(
         package="nav2_amcl",
         executable="amcl",
@@ -48,6 +49,7 @@ def generate_launch_description():
         ]
     )
 
+    # Controller Server
     nav2_controller = Node(
         package="nav2_controller",
         executable="controller_server",
@@ -61,6 +63,7 @@ def generate_launch_description():
         arguments=["--ros-args", "--log-level", "info"]
     )
 
+    # Smoother Server
     nav2_smoother = Node(
         package="nav2_smoother",
         executable="smoother_server",
@@ -70,6 +73,7 @@ def generate_launch_description():
         parameters=common_parameters
     )
 
+    # Planner Server
     nav2_planner = Node(
         package="nav2_planner",
         executable="planner_server",
@@ -79,6 +83,7 @@ def generate_launch_description():
         parameters=common_parameters
     )
 
+    # Behavior Server
     nav2_behaviour = Node(
         package="nav2_behaviors",
         executable="behavior_server",
@@ -88,15 +93,20 @@ def generate_launch_description():
         parameters=common_parameters
     )
 
+    # Behavior Tree Navigator
     nav2_navigator = Node(
         package="nav2_bt_navigator",
         executable="bt_navigator",
         namespace=robot_namespace,
         name="bt_navigator",
         output="screen",
-        parameters=common_parameters
+        parameters=common_parameters,
+         remappings=[                        
+            ("goal_pose", "goal_pose_direct")
+        ]
     )
 
+    # Waypoint Follower
     nav2_waypoint_follower = Node(
         package="nav2_waypoint_follower",
         executable="waypoint_follower",
@@ -106,6 +116,7 @@ def generate_launch_description():
         parameters=common_parameters
     )
 
+    # Collision Monitor
     nav2_collision_monitor = Node(
         package="nav2_collision_monitor",
         executable="collision_monitor",
@@ -118,6 +129,7 @@ def generate_launch_description():
         ]
     )
 
+    # Lifecycle Manager
     lifecycle_manager = Node(
         package="nav2_lifecycle_manager",
         executable="lifecycle_manager",
@@ -127,6 +139,7 @@ def generate_launch_description():
         parameters=[{
             "use_sim_time": use_sim_time,
             "autostart": True,
+            "bond_timeout": 60.0,
             "node_names": [
                 "amcl",
                 "planner_server",

@@ -364,6 +364,6 @@
     scan:
       type: "scan"
       topic: "/four_wheels_robot/scan"
-      min_height: 0.15
-      max_height: 2.0
+      min_height: 0.0
+      max_height: 0.2
       enabled: True

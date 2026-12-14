@@ -84,7 +84,16 @@ def generate_launch_description():
                 'compute_path_through_poses_action': path_through,
             }],
         ),
-
+        
+        Node(
+            package='multi_robot_coordination',
+            executable='goal_relay',
+            namespace=namespace,
+            name='goal_relay',
+            output='screen',
+            parameters=[{'map_frame': 'map'}],
+        ),
+        
         Node(
             package='multi_robot_coordination',
             executable='clearance_monitor',

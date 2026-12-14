@@ -36,6 +36,11 @@ install(PROGRAMS
   DESTINATION lib/${PROJECT_NAME}
   RENAME clearance_monitor
 )
+install(PROGRAMS
+  multi_robot_coordination/goal_relay.py
+  DESTINATION lib/${PROJECT_NAME}
+  RENAME goal_relay
+)
 
 install(DIRECTORY
   launch

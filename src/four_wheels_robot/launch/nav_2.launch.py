@@ -100,7 +100,10 @@ def generate_launch_description():
         namespace=robot_namespace,
         name="bt_navigator",
         output="screen",
-        parameters=common_parameters
+        parameters=common_parameters,
+         remappings=[                        
+            ("goal_pose", "goal_pose_direct")
+        ]
     )
 
     # Waypoint Follower
@@ -136,6 +139,7 @@ def generate_launch_description():
         parameters=[{
             "use_sim_time": use_sim_time,
             "autostart": True,
+            "bond_timeout":60.0,
             "node_names": [
                 "amcl",
                 "planner_server",

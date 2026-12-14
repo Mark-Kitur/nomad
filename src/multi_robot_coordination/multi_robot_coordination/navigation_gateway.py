@@ -20,7 +20,7 @@ from nav2_msgs.action import NavigateToPose, ComputePathToPose
 
 from multi_robot_coordination.msg import CoordinationState
 from multi_robot_coordination.srv import (
-    NavigateGoal, RequestArea, ReleaseArea, DeclarePlan)
+    NavigateGoal, RequestArea, ReleaseArea)
 
 from tf2_ros import Buffer, TransformListener
 
@@ -113,11 +113,6 @@ class NavigationGateway(Node):
         self.declare_parameter('entrance_wait_timeout_sec', 180.0)
         self.declare_parameter('entrance_retry_interval_sec', 1.0)
 
-        # After declaring the route plan, wait this long before moving so
-        # the peer's plan (if it is planning right now) has arrived and the
-        # passage order is agreed. Keep equal to the coordinator's value.
-        self.declare_parameter('plan_settle_sec', 1.0)
-
         self.robot_id = self.get_parameter('robot_id').value
         self.base_frame = self.get_parameter('base_frame').value
         self.map_frame = self.get_parameter('map_frame').value
@@ -136,8 +131,6 @@ class NavigationGateway(Node):
             self.get_parameter('entrance_wait_timeout_sec').value)
         self.entrance_retry_interval = float(
             self.get_parameter('entrance_retry_interval_sec').value)
-        self.plan_settle = float(
-            self.get_parameter('plan_settle_sec').value)
 
         config_file = self.get_parameter('config_file').value
         if not config_file:
@@ -174,11 +167,6 @@ class NavigationGateway(Node):
         self.release_client = self.create_client(
             ReleaseArea,
             f'/{self.robot_id}/coordinator_node/release_area',
-            callback_group=self.action_group)
-
-        self.declare_client = self.create_client(
-            DeclarePlan,
-            f'/{self.robot_id}/coordinator_node/declare_plan',
             callback_group=self.action_group)
 
         self.tf_buffer = Buffer()
@@ -289,16 +277,13 @@ class NavigationGateway(Node):
                 timeout_sec=self.action_server_timeout):
             raise RuntimeError(f'{label} action server is unavailable')
 
-    def compute_path(self, goal, start=None):
+    def compute_path(self, goal):
         self.wait_for_action_server(
             self.path_client, 'ComputePathToPose')
 
         action_goal = ComputePathToPose.Goal()
         action_goal.goal = goal
-        # Without a start pose Nav2 plans from the robot's position.
-        action_goal.use_start = start is not None
-        if start is not None:
-            action_goal.start = start
+        action_goal.use_start = False
 
         goal_event = threading.Event()
         goal_result = {'handle': None, 'error': None}
@@ -430,16 +415,6 @@ class NavigationGateway(Node):
     # Entrance detection
     # ---------------------------------------------------------
 
-    @staticmethod
-    def path_length(path):
-        total = 0.0
-        poses = path.poses
-        for i in range(len(poses) - 1):
-            a = poses[i].pose.position
-            b = poses[i + 1].pose.position
-            total += math.hypot(b.x - a.x, b.y - a.y)
-        return total
-
     def find_crossings(self, path):
         """
         Every entrance crossing along the path, in route order, as
@@ -463,12 +438,12 @@ class NavigationGateway(Node):
             boundaries = (
                 (
                     area['entry_line'],
-                    RequestArea.ENTERING,
+                    RequestArea.Request.ENTERING,
                     'entry',
                 ),
                 (
                     area['exit_line'],
-                    RequestArea.EXITING,
+                    RequestArea.Request.EXITING,
                     'exit',
                 ),
             )
@@ -522,103 +497,6 @@ class NavigationGateway(Node):
             return None
         _, area_id, direction = crossings[0]
         return area_id, direction
-
-    # ---------------------------------------------------------
-    # Route plan: settle the shared entrances before moving
-    # ---------------------------------------------------------
-
-    def staging_poses(self, area_id, direction):
-        area = self.areas[area_id]
-        if direction == RequestArea.ENTERING:
-            return area['outside_staging_pose'], area['inside_staging_pose']
-        return area['inside_staging_pose'], area['outside_staging_pose']
-
-    def plan_route(self, goals, explicit=None):
-        """
-        [(area_id, direction, route_distance)] for every shared entrance the
-        whole mission will use, in order. Planning the full route up front
-        is what lets the robots agree the order before either one moves.
-        """
-        doors = []
-        offset = 0.0
-        start = None
-
-        if explicit is not None:
-            area_id, direction = explicit
-            approach, crossing = self.staging_poses(area_id, direction)
-            path = self.compute_path(self.make_pose(*approach))
-            doors.append((area_id, direction, self.path_length(path)))
-            offset = self.path_length(path)
-            start = self.make_pose(*crossing)
-
-        for index, goal in enumerate(goals):
-            try:
-                path = self.compute_path(goal, start)
-            except RuntimeError as exc:
-                if index == 0 and explicit is None:
-                    raise
-                # Later legs may not be plannable from an estimated start;
-                # they fall back to the runtime contest at the door.
-                self.get_logger().warning(
-                    f'Could not plan leg {index + 1} ahead of time: {exc}')
-                break
-
-            for arc, area_id, direction in self.find_crossings(path):
-                doors.append((area_id, direction, offset + arc))
-
-            offset += self.path_length(path)
-            start = goal
-
-        return doors
-
-    def declare_plan(self, doors):
-        """Best effort: the door handshake keeps things safe without it."""
-        request = DeclarePlan.Request()
-        request.area_ids = [d[0] for d in doors]
-        request.directions = [int(d[1]) for d in doors]
-        request.distances = [float(d[2]) for d in doors]
-        request.retract = False
-
-        try:
-            if not self.declare_client.wait_for_service(timeout_sec=2.0):
-                raise RuntimeError('DeclarePlan service is unavailable')
-            response = self.call_service(
-                self.declare_client, request, 'DeclarePlan')
-        except RuntimeError as exc:
-            self.get_logger().warning(
-                f'Route plan not declared ({exc}); entrances will be '
-                f'negotiated at the door')
-            return False
-
-        if not response.accepted:
-            self.get_logger().warning(
-                f'Route plan rejected: {response.message}')
-            return False
-
-        self.get_logger().info(response.message)
-        return True
-
-    def retract_plan(self):
-        request = DeclarePlan.Request()
-        request.retract = True
-        try:
-            if self.declare_client.wait_for_service(timeout_sec=1.0):
-                self.call_service(
-                    self.declare_client, request, 'DeclarePlan')
-        except RuntimeError as exc:
-            self.get_logger().warning(f'Could not withdraw plan: {exc}')
-
-    def settle_route(self, goals, explicit=None):
-        """Plan, declare and let the order be agreed. True if declared."""
-        doors = self.plan_route(goals, explicit)
-        self.get_logger().info(
-            'Route needs shared entrances: ' +
-            (', '.join(f'{a} ({d:.1f} m)' for a, _, d in doors)
-             if doors else 'none'))
-        declared = self.declare_plan(doors)
-        if declared and doors:
-            self.pause(self.plan_settle)
-        return declared
 
     # ---------------------------------------------------------
     # Reservation protocol
@@ -700,7 +578,7 @@ class NavigationGateway(Node):
 
             area = self.areas[area_id]
             staging = (area['outside_staging_pose']
-                       if direction == RequestArea.ENTERING
+                       if direction == RequestArea.Request.ENTERING
                        else area['inside_staging_pose'])
 
             request = RequestArea.Request()
@@ -835,7 +713,7 @@ class NavigationGateway(Node):
                     t.transform.translation.y + px * sy + py * cy))
 
         area = self.areas[area_id]
-        if direction == RequestArea.ENTERING:
+        if direction == RequestArea.Request.ENTERING:
             line = area['entry_line']
             return all(cross(line[0], line[1], p) < -0.02 for p in points)
         line = area['exit_line']
@@ -921,10 +799,10 @@ class NavigationGateway(Node):
     def coordinate_entrance(self, area_id, direction):
         area = self.areas[area_id]
 
-        if direction == RequestArea.ENTERING:
+        if direction == RequestArea.Request.ENTERING:
             approach_pose = area['outside_staging_pose']
             crossing_pose = area['inside_staging_pose']
-        elif direction == RequestArea.EXITING:
+        elif direction == RequestArea.Request.EXITING:
             approach_pose = area['inside_staging_pose']
             crossing_pose = area['outside_staging_pose']
         else:
@@ -1023,9 +901,9 @@ class NavigationGateway(Node):
 
         return (
             area_id,
-            RequestArea.ENTERING
+            RequestArea.Request.ENTERING
             if distance_inside < distance_outside
-            else RequestArea.EXITING,
+            else RequestArea.Request.EXITING,
         )
 
     # ---------------------------------------------------------
@@ -1039,30 +917,22 @@ class NavigationGateway(Node):
                 'This gateway is already executing another navigation request')
             return response
 
-        declared = False
-
         try:
-            if request.navigation_type == NavigateGoal.NAVIGATE_TO_POSE:
+            if request.navigation_type == NavigateGoal.Request.NAVIGATE_TO_POSE:
                 goal = self.normalize_pose(request.goal_pose)
 
                 if request.area_id:
-                    explicit = self.infer_explicit_direction(
+                    area_id, direction = self.infer_explicit_direction(
                         request.area_id, goal)
-                    declared = self.settle_route([goal], explicit)
-                    area_id, direction = explicit
                     self.coordinate_entrance(area_id, direction)
                     self.execute_waypoint(goal)
                 else:
-                    declared = self.settle_route([goal])
                     self.execute_waypoint(goal)
 
-            elif request.navigation_type == NavigateGoal.NAVIGATE_THROUGH_POSES:
+            elif request.navigation_type == NavigateGoal.Request.NAVIGATE_THROUGH_POSES:
                 if not request.poses:
                     raise RuntimeError(
                         'NavigateThroughPoses request contains no poses')
-
-                goals = [self.normalize_pose(p) for p in request.poses]
-                declared = self.settle_route(goals)
 
                 # Preserve the supplied waypoint order. Each leg is planned
                 # separately so entrances are handled before proceeding.
@@ -1084,8 +954,6 @@ class NavigationGateway(Node):
                 f'Navigation request stopped: {response.message}')
 
         finally:
-            if declared:
-                self.retract_plan()
             self.navigation_lock.release()
 
         return response
