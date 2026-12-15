@@ -30,28 +30,6 @@ Each robot negotiates one request at a time (its gateway runs one mission),
 so a robot never owns more than one reservation, and the heartbeat only
 needs to describe one pending request and one entrance held for the peer.
 
-Route plans (agreed before the journey starts)
-----------------------------------------------
-Before it moves, the gateway declares every shared entrance its route will
-use, in order, each with the route distance to it (service ~/declare_plan).
-The plan rides in the heartbeat.  For a door that BOTH robots plan to use,
-both sides rank the claims with the same key
-
-    (quantised route distance, plan time, robot id)      smaller goes first
-
-computed from the two frozen plans, so the passage order is settled at
-planning time and never flips as the robots move.  The robot that goes
-second is told BUSY (ORDER) until the first has passed the door (the door
-leaves the first robot's plan) or its plan is withdrawn.  Ranking by ROUTE
-distance cannot create a circular wait between two robots, even when they
-take the same doors in opposite order.
-
-The plan only ever DELAYS a request.  Mutual exclusion is still guaranteed
-by the REQUEST/ACK/GRANT/CONFIRM handshake at the door, which is taken only
-when the robot is there.  A door that is missing from either plan falls
-back to the runtime priority contest.  A silent peer's plan is ignored once
-SOLO mode starts.
-
 Failure handling
 ----------------
 Heartbeat states carry enough information (requested_*, reserved_*,
@@ -101,7 +79,7 @@ from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
 
 from multi_robot_coordination.msg import AreaRequest, CoordinationState
 from multi_robot_coordination.srv import (
-    RequestArea, ReleaseArea, PeerOverride, DeclarePlan)
+    RequestArea, ReleaseArea, PeerOverride)
 
 from tf2_ros import Buffer, TransformListener
 
@@ -151,10 +129,6 @@ class CoordinatorNode(Node):
         self.declare_parameter('auto_zone_margin_m', 0.8)
         self.declare_parameter('allow_maneuver_around_dead_peer', True)
 
-        # Route plans.
-        self.declare_parameter('plan_settle_sec', 1.0)
-        self.declare_parameter('plan_max_age_sec', 600.0)
-
         self.robot_id = self.get_parameter('robot_id').value
         self.peer_id = self.get_parameter('peer_robot_id').value
         self.base_frame = self.get_parameter('base_frame').value
@@ -200,10 +174,6 @@ class CoordinatorNode(Node):
             self.get_parameter('auto_zone_margin_m').value)
         self.allow_maneuver = bool(
             self.get_parameter('allow_maneuver_around_dead_peer').value)
-        self.plan_settle = float(
-            self.get_parameter('plan_settle_sec').value)
-        self.plan_max_age = float(
-            self.get_parameter('plan_max_age_sec').value)
 
         self.zones = {}
         config_file = str(self.get_parameter('config_file').value)
@@ -244,8 +214,6 @@ class CoordinatorNode(Node):
             ReleaseArea, '~/release_area', self.release_service)
         self.override_srv = self.create_service(
             PeerOverride, '~/peer_override', self.peer_override_service)
-        self.plan_srv = self.create_service(
-            DeclarePlan, '~/declare_plan', self.declare_plan_service)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -281,13 +249,6 @@ class CoordinatorNode(Node):
         self.reservation_direction = AreaRequest.ENTERING
         self.has_reservation = False
 
-        # This robot's declared route plan (see the module docstring).
-        self.plan = None
-        self.plan_declared_at = 0.0
-        # When the peer's current plan id was first seen (local clock).
-        self.peer_plan_seen_id = 0
-        self.peer_plan_first_seen = 0.0
-
         self.peer_state = None
         self.peer_last_seen = 0.0
         self.ok_since = None
@@ -303,7 +264,6 @@ class CoordinatorNode(Node):
         self.released_keys = {}
         self.conflict_logged = False
         self.last_block_log = 0.0
-        self.logged_orders = set()
 
         self.availability = CoordinationState.RECOVERY_PENDING
 
@@ -498,20 +458,6 @@ class CoordinatorNode(Node):
                 state.peer_reserved_request_id = 0
                 state.peer_reserved_epoch = 0
 
-            if self.plan is not None:
-                state.plan_id = self.plan['plan_id']
-                state.plan_time = self.plan['time_msg']
-                state.plan_areas = [d['area'] for d in self.plan['doors']]
-                state.plan_directions = [
-                    int(d['direction']) for d in self.plan['doors']]
-                state.plan_distances = [
-                    float(d['distance']) for d in self.plan['doors']]
-            else:
-                state.plan_id = 0
-                state.plan_areas = []
-                state.plan_directions = []
-                state.plan_distances = []
-
             state.is_waiting = self.pending is not None
             state.is_moving = False
             state.availability_status = self.availability
@@ -531,12 +477,6 @@ class CoordinatorNode(Node):
             self.peer_state = msg
             self.peer_last_seen = time.monotonic()
             self.peer_last_seen_ros = self.ros_now()
-
-            if msg.plan_id != self.peer_plan_seen_id:
-                self.peer_plan_seen_id = msg.plan_id
-                self.peer_plan_first_seen = time.monotonic()
-                if msg.plan_id:
-                    self.log_agreed_order()
 
             if self.solo_mode:
                 self.exit_solo('peer heartbeat received')
@@ -740,8 +680,7 @@ class CoordinatorNode(Node):
 
         zones = {}
         for area_id, area in config['areas'].items():
-            points = [tuple(p) for p in area['entry_line']]
-            points += [tuple(p) for p in area['exit_line']]
+            points = [tuple(p) for p in area['line']]
             points.append(tuple(area['outside_staging_pose'][:2]))
             points.append(tuple(area['inside_staging_pose'][:2]))
             xs = [float(p[0]) for p in points]
@@ -1214,160 +1153,6 @@ class CoordinatorNode(Node):
             f'Received state sync from {msg.robot_id}')
 
     # ---------------------------------------------------------------
-    # Route plans: order of passage agreed before the journey starts
-    # ---------------------------------------------------------------
-
-    def own_plan_entry(self, area):
-        if self.plan is None:
-            return None
-        for door in self.plan['doors']:
-            if door['area'] == area:
-                return door
-        return None
-
-    def peer_plan_entry(self, area):
-        """(direction, distance) of the peer's next use of this door."""
-        peer = self.peer_state
-        if peer is None or peer.plan_id == 0:
-            return None
-        if time.monotonic() - self.peer_plan_first_seen > self.plan_max_age:
-            return None
-        for a, direction, distance in zip(
-                peer.plan_areas, peer.plan_directions,
-                peer.plan_distances):
-            if a == area:
-                return direction, distance
-        return None
-
-    def order_vs_peer(self, area):
-        """
-        'first' / 'after' when BOTH plans use this door, else None.
-        Both robots evaluate the same key on the same two frozen plans,
-        so they always agree.
-        """
-        if self.solo_mode or self.plan is None:
-            return None
-
-        mine = self.own_plan_entry(area)
-        theirs = self.peer_plan_entry(area)
-        if mine is None or theirs is None:
-            return None
-
-        own_key = (
-            self.quantize(mine['distance']),
-            self.plan['stamp'],
-            self.robot_id)
-        peer_key = (
-            self.quantize(theirs[1]),
-            self.stamp_key(self.peer_state.plan_time),
-            self.peer_id)
-
-        return 'first' if own_key < peer_key else 'after'
-
-    def log_agreed_order(self):
-        if self.plan is None or self.peer_state is None:
-            return
-        for door in self.plan['doors']:
-            area = door['area']
-            order = self.order_vs_peer(area)
-            if order is None:
-                continue
-            first, second = (
-                (self.robot_id, self.peer_id) if order == 'first'
-                else (self.peer_id, self.robot_id))
-            key = (area, self.plan['plan_id'], self.peer_plan_seen_id)
-            if key in self.logged_orders:
-                continue
-            self.logged_orders.add(key)
-            self.get_logger().info(
-                f'Route plan agreed for {area}: {first} passes first, '
-                f'then {second}')
-
-    def plan_door_passed(self, area):
-        """The robot has passed this door: remove it from the plan."""
-        if self.plan is None:
-            return
-        for index, door in enumerate(self.plan['doors']):
-            if door['area'] == area:
-                del self.plan['doors'][index]
-                break
-
-    def declare_plan_service(self, request, response):
-        with self.lock:
-            response.plan_id = 0
-
-            if request.retract:
-                had = self.plan is not None
-                self.plan = None
-                self.publish_state()
-                response.accepted = True
-                response.message = (
-                    'Route plan withdrawn' if had else 'No plan was active')
-                return response
-
-            count = len(request.area_ids)
-            if (len(request.directions) != count or
-                    len(request.distances) != count):
-                response.accepted = False
-                response.message = (
-                    'INVALID: area_ids, directions and distances differ '
-                    'in length')
-                return response
-
-            for area, direction, distance in zip(
-                    request.area_ids, request.directions,
-                    request.distances):
-                if self.known_areas and area not in self.known_areas:
-                    response.accepted = False
-                    response.message = f'INVALID: unknown area {area}'
-                    return response
-                if direction not in (
-                        AreaRequest.ENTERING, AreaRequest.EXITING):
-                    response.accepted = False
-                    response.message = 'INVALID: bad direction'
-                    return response
-                if not math.isfinite(distance) or distance < 0.0:
-                    response.accepted = False
-                    response.message = 'INVALID: bad route distance'
-                    return response
-
-            if count == 0:
-                self.plan = None
-                self.publish_state()
-                response.accepted = True
-                response.message = 'No shared entrances on this route'
-                return response
-
-            self.epoch_counter = (self.epoch_counter + 1) & 0xFFFFFFFF
-            plan_id = self.epoch_counter or 1
-            time_msg = self.now_msg()
-
-            self.plan = {
-                'plan_id': plan_id,
-                'time_msg': time_msg,
-                'stamp': self.stamp_key(time_msg),
-                'doors': [
-                    {'area': a, 'direction': d, 'distance': float(x)}
-                    for a, d, x in zip(
-                        request.area_ids, request.directions,
-                        request.distances)],
-            }
-            self.plan_declared_at = time.monotonic()
-            self.publish_state()
-
-            self.get_logger().info(
-                'Route plan declared: ' + ', '.join(
-                    f'{d["area"]} ({d["distance"]:.1f} m)'
-                    for d in self.plan['doors']))
-            self.log_agreed_order()
-
-            response.accepted = True
-            response.plan_id = plan_id
-            response.message = (
-                f'Route plan declared with {count} shared entrance(s)')
-            return response
-
-    # ---------------------------------------------------------------
     # Request service
     # ---------------------------------------------------------------
 
@@ -1441,23 +1226,6 @@ class CoordinatorNode(Node):
                 return self.fail(
                     response,
                     'BUSY: this entrance is held or reserved for the peer')
-
-            if self.own_plan_entry(request.area_id) is not None:
-                # Give the peer's plan time to arrive so both robots rank
-                # the door from the same two plans.
-                if (time.monotonic() - self.plan_declared_at <
-                        self.plan_settle):
-                    return self.fail(
-                        response,
-                        'BUSY: ORDER - the route plan is still being '
-                        'agreed with the peer')
-
-                if self.order_vs_peer(request.area_id) == 'after':
-                    return self.fail(
-                        response,
-                        f'BUSY: ORDER - {self.peer_id} passes '
-                        f'{request.area_id} first (agreed at planning '
-                        f'time)')
 
             self.request_counter += 1
             self.epoch_counter = (self.epoch_counter + 1) & 0xFFFFFFFF
@@ -1554,11 +1322,6 @@ class CoordinatorNode(Node):
 
             if self.availability != CoordinationState.ACTIVE:
                 deny('Coordinator unavailable')
-                continue
-
-            # The agreed order says this robot passes this door first.
-            if self.order_vs_peer(area) == 'first':
-                deny('Order: this robot passes this entrance first')
                 continue
 
             # Locks are per entrance: only the SAME entrance conflicts.
@@ -1692,8 +1455,7 @@ class CoordinatorNode(Node):
     # Release service
     # ---------------------------------------------------------------
 
-    def release_reservation(self, text, passed=True):
-        area = self.reserved_area
+    def release_reservation(self, text):
         self.send_release(
             self.reserved_area,
             self.reservation_id,
@@ -1705,10 +1467,6 @@ class CoordinatorNode(Node):
         self.reserved_area = ''
         self.reservation_id = 0
         self.reservation_epoch = 0
-
-        # A normal release means the robot has passed the door.
-        if passed:
-            self.plan_door_passed(area)
 
         self.get_logger().info('Local reservation released')
         self.publish_state()
@@ -1750,7 +1508,7 @@ class CoordinatorNode(Node):
                             'Abort rejected: footprint not clear')
                         return response
 
-                    self.release_reservation('Reservation aborted', passed=False)
+                    self.release_reservation('Reservation aborted')
                     response.accepted = True
                     response.message = 'Reservation aborted and released'
                     return response

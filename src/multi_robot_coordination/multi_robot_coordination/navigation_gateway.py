@@ -52,6 +52,50 @@ def cross(a, b, p):
             (b[1] - a[1]) * (p[0] - a[0]))
 
 
+def prepare_area(area_id, area):
+    """
+    Validate one entrance and work out which side of its line is "inside".
+
+    Stores area['_inside_normal'], the unit vector across the line that
+    points from the outside staging pose towards the inside one.
+    """
+    line = area.get('line')
+    if not line or len(line) != 2:
+        raise RuntimeError(
+            f"{area_id}: 'line' must contain exactly two [x, y] points")
+
+    a = (float(line[0][0]), float(line[0][1]))
+    b = (float(line[1][0]), float(line[1][1]))
+    length = math.hypot(b[0] - a[0], b[1] - a[1])
+    if length < 1e-6:
+        raise RuntimeError(f'{area_id}: the two line points are identical')
+
+    # Unit normal pointing to the left of a -> b.
+    nx = -(b[1] - a[1]) / length
+    ny = (b[0] - a[0]) / length
+
+    def distance(pose):
+        return (float(pose[0]) - a[0]) * nx + (float(pose[1]) - a[1]) * ny
+
+    d_inside = distance(area['inside_staging_pose'])
+    d_outside = distance(area['outside_staging_pose'])
+    if d_inside * d_outside >= 0.0:
+        raise RuntimeError(
+            f'{area_id}: the inside and outside staging poses must be on '
+            f'opposite sides of the line')
+
+    sign = 1.0 if d_inside > 0.0 else -1.0
+    area['line'] = [a, b]
+    area['_inside_normal'] = (sign * nx, sign * ny)
+
+
+def inside_distance(area, point):
+    """Signed distance (m) from the line: positive on the inside side."""
+    a = area['line'][0]
+    n = area['_inside_normal']
+    return (point[0] - a[0]) * n[0] + (point[1] - a[1]) * n[1]
+
+
 def segment_crossing_fraction(a, b, c, d, epsilon=1e-8):
     """
     Return the path-segment fraction where AB crosses CD.
@@ -99,7 +143,7 @@ class NavigationGateway(Node):
             '/dojo_robot/compute_path_to_pose')
 
         self.declare_parameter('action_server_timeout_sec', 10.0)
-        self.declare_parameter('action_result_timeout_sec', 300.0)
+        self.declare_parameter('action_result_timeout_sec', 1800.0)
         self.declare_parameter('reservation_timeout_sec', 30.0)
         self.declare_parameter('clearance_timeout_sec', 120.0)
         self.declare_parameter('maximum_entrance_crossings', 20)
@@ -141,6 +185,8 @@ class NavigationGateway(Node):
             config = yaml.safe_load(stream)
 
         self.areas = config['areas']
+        for area_id, area in self.areas.items():
+            prepare_area(area_id, area)
         self.footprint = config['coordination']['footprint']
         self.padding = float(config['coordination']['footprint_padding'])
 
@@ -420,8 +466,8 @@ class NavigationGateway(Node):
         Every entrance crossing along the path, in route order, as
         (arc_length_m, area_id, direction).
 
-        Entering is south-to-north across entry_line.
-        Exiting is north-to-south across exit_line.
+        An entrance is one line. Crossing it from the outside side to the
+        inside side is ENTERING; crossing back is EXITING.
         """
         candidates = []
         poses = path.poses
@@ -435,49 +481,32 @@ class NavigationGateway(Node):
                 cumulative[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
 
         for area_id, area in self.areas.items():
-            boundaries = (
-                (
-                    area['entry_line'],
-                    RequestArea.Request.ENTERING,
-                    'entry',
-                ),
-                (
-                    area['exit_line'],
-                    RequestArea.Request.EXITING,
-                    'exit',
-                ),
-            )
+            c, d = area['line']
 
-            for line, direction, boundary_name in boundaries:
-                c = (float(line[0][0]), float(line[0][1]))
-                d = (float(line[1][0]), float(line[1][1]))
+            for index in range(len(poses) - 1):
+                a = self.xy(poses[index])
+                b = self.xy(poses[index + 1])
 
-                for index in range(len(poses) - 1):
-                    a = self.xy(poses[index])
-                    b = self.xy(poses[index + 1])
+                fraction = segment_crossing_fraction(a, b, c, d)
+                if fraction is None:
+                    continue
 
-                    fraction = segment_crossing_fraction(a, b, c, d)
-                    if fraction is None:
-                        continue
+                side_a = inside_distance(area, a)
+                side_b = inside_distance(area, b)
 
-                    side_a = signed_side(c, d, a)
-                    side_b = signed_side(c, d, b)
+                if side_a < 0.0 and side_b > 0.0:
+                    direction = RequestArea.Request.ENTERING
+                elif side_a > 0.0 and side_b < 0.0:
+                    direction = RequestArea.Request.EXITING
+                else:
+                    continue
 
-                    # Positive side is north/inside; negative is south/outside.
-                    if boundary_name == 'entry':
-                        if not (side_a < 0.0 and side_b > 0.0):
-                            continue
-                    else:
-                        if not (side_a > 0.0 and side_b < 0.0):
-                            continue
-
-                    segment_length = math.hypot(
-                        b[0] - a[0], b[1] - a[1])
-                    candidates.append((
-                        cumulative[index] + fraction * segment_length,
-                        area_id,
-                        direction,
-                    ))
+                segment_length = math.hypot(b[0] - a[0], b[1] - a[1])
+                candidates.append((
+                    cumulative[index] + fraction * segment_length,
+                    area_id,
+                    direction,
+                ))
 
         candidates.sort(key=lambda item: item[0])
 
@@ -529,12 +558,23 @@ class NavigationGateway(Node):
             raise RuntimeError(f'{label} returned no response')
         return result_data['response']
 
-    def request_reservation(self, area_id, direction):
+    def request_reservation(self, area_id, direction,
+                            return_none_if_lost=False):
         """
         Return (request_id, epoch) once this robot owns the entrance.
 
-        The robot WAITS where it is (its staging pose) instead of failing
-        when the entrance is not available yet:
+        The first request is made at planning time, before the robot moves,
+        from its current position (the priority distance is the distance
+        from there to its staging pose; the closer robot wins).
+
+        With return_none_if_lost=True, losing the contest (the peer holds
+        the entrance or won it) makes this return None straight away, so
+        the caller can drive to the staging pose and wait there. Problems
+        that are not a lost contest (communication down, service missing)
+        still make the robot hold where it is.
+
+        Otherwise the robot WAITS where it is instead of failing when the
+        entrance is not available yet:
           * the peer holds the entrance or won the priority contest;
           * peer communication is down (the coordinator fails closed and
             reports it; the robot holds position until it is confirmed
@@ -599,6 +639,14 @@ class NavigationGateway(Node):
                 # 'INVALID:' can never succeed; everything else is BUSY.
                 if response.message.startswith('INVALID'):
                     raise RuntimeError(response.message)
+                if return_none_if_lost and not any(
+                        word in response.message
+                        for word in ('communication', 'another',
+                                     'handshake')):
+                    self.get_logger().info(
+                        f'{area_id}: entrance is taken by the peer '
+                        f'({response.message})')
+                    return None
                 waiting(response.message or 'request rejected')
                 self.pause(interval)
                 continue
@@ -611,6 +659,11 @@ class NavigationGateway(Node):
 
             if outcome == 'granted':
                 return response.request_id, response.reservation_epoch
+
+            if outcome == 'ended' and return_none_if_lost:
+                self.get_logger().info(
+                    f'{area_id}: lost the entrance to the peer')
+                return None
 
             waiting(why)
             if outcome != 'ended':
@@ -683,17 +736,13 @@ class NavigationGateway(Node):
     # Cleanup after a failed crossing
     # ---------------------------------------------------------
 
-    def footprint_on_origin_side(self, area_id, direction):
-        """
-        True only when the whole padded footprint is still on the side the
-        robot started from (south of the entry line when entering, north
-        of the exit line when leaving), i.e. clear of the doorway.
-        """
+    def footprint_points(self):
+        """Padded footprint corners in the map frame, or None (no TF)."""
         try:
             t = self.tf_buffer.lookup_transform(
                 self.map_frame, self.base_frame, rclpy.time.Time())
         except Exception:
-            return False
+            return None
 
         q = t.transform.rotation
         yaw = math.atan2(
@@ -711,13 +760,44 @@ class NavigationGateway(Node):
                 points.append((
                     t.transform.translation.x + px * cy - py * sy,
                     t.transform.translation.y + px * sy + py * cy))
+        return points
+
+    def footprint_clearance(self, area_id, direction):
+        """
+        How far the nearest footprint corner still is from being past the
+        line, towards the side the robot is heading for. Positive means the
+        footprint is fully beyond the line by that many metres; zero or
+        negative means part of the robot is still over or before the line.
+        None when the robot pose is unknown.
+        """
+        points = self.footprint_points()
+        if points is None:
+            return None
+        area = self.areas[area_id]
+        sign = 1.0 if direction == RequestArea.Request.ENTERING else -1.0
+        return min(sign * inside_distance(area, p) for p in points)
+
+    def clear_distance(self):
+        """Distance a goal must be beyond the line for the robot to clear it."""
+        radius = max(math.hypot(abs(float(x)) + self.padding,
+                                abs(float(y)) + self.padding)
+                     for x, y in self.footprint)
+        return radius + 0.05
+
+    def footprint_on_origin_side(self, area_id, direction):
+        """
+        True only when the whole padded footprint is still on the side of
+        the line the robot started from (outside when entering, inside
+        when leaving), i.e. clear of the doorway.
+        """
+        points = self.footprint_points()
+        if points is None:
+            return False
 
         area = self.areas[area_id]
         if direction == RequestArea.Request.ENTERING:
-            line = area['entry_line']
-            return all(cross(line[0], line[1], p) < -0.02 for p in points)
-        line = area['exit_line']
-        return all(cross(line[0], line[1], p) > 0.02 for p in points)
+            return all(inside_distance(area, p) < -0.02 for p in points)
+        return all(inside_distance(area, p) > 0.02 for p in points)
 
     def cleanup_after_failure(self, area_id, direction):
         """
@@ -752,8 +832,9 @@ class NavigationGateway(Node):
             self.get_logger().error(f'Cleanup after failure: {exc}')
 
     def wait_for_reservation_release(
-            self, area_id, request_id, epoch):
+            self, area_id, request_id, epoch, direction=None):
         deadline = time.monotonic() + self.clearance_timeout
+        last_log = time.monotonic()
 
         with self.state_condition:
             while time.monotonic() < deadline:
@@ -785,6 +866,19 @@ class NavigationGateway(Node):
                         raise RuntimeError(
                             'Reservation state changed unexpectedly')
 
+                if direction is not None and (
+                        time.monotonic() - last_log >= 10.0):
+                    last_log = time.monotonic()
+                    gap = self.footprint_clearance(area_id, direction)
+                    if gap is None:
+                        why = 'the robot position (TF) is not available'
+                    else:
+                        why = (f'the robot footprint is {gap:+.2f} m '
+                               f'beyond the line (it must be beyond 0.02 m)')
+                    self.get_logger().warning(
+                        f'{area_id}: waiting for the entrance to be '
+                        f'released; {why}')
+
                 remaining = deadline - time.monotonic()
                 self.state_condition.wait(timeout=min(0.2, remaining))
 
@@ -796,52 +890,142 @@ class NavigationGateway(Node):
     # Entrance traversal
     # ---------------------------------------------------------
 
-    def coordinate_entrance(self, area_id, direction):
+    def pose_beyond_crossing(self, path, arc, area_id, direction,
+                             distance=0.5):
+        """
+        A pose on the planned path just past the line (at least `distance`
+        metres beyond it, so the footprint is clear), heading along the
+        path. None if the path never gets that far.
+        """
+        area = self.areas[area_id]
+        sign = 1.0 if direction == RequestArea.Request.ENTERING else -1.0
+        poses = path.poses
+        travelled = 0.0
+
+        for index in range(1, len(poses)):
+            a = self.xy(poses[index - 1])
+            b = self.xy(poses[index])
+            travelled += math.hypot(b[0] - a[0], b[1] - a[1])
+            if travelled <= arc:
+                continue
+            if sign * inside_distance(area, b) >= distance:
+                heading = math.atan2(b[1] - a[1], b[0] - a[0])
+                return self.make_pose(b[0], b[1], heading)
+        return None
+
+    def coordinate_entrance(self, area_id, direction, goal=None,
+                            path=None, arc=0.0, crossing_count=1):
+        """
+        Get the entrance, then go through it.
+
+        The request is made straight away (before moving). The winner just
+        drives on; it never stops at a staging pose. The loser drives to its
+        staging pose and asks again there: if the entrance is free by then
+        it goes on at once, otherwise it waits at the staging pose.
+
+        Returns True when the robot was driven all the way to the goal and
+        False when it only went through the entrance (the caller re-plans).
+        """
         area = self.areas[area_id]
 
+        # The staging pose is where a robot waits when the entrance is held
+        # by the other robot: outside when entering, inside when leaving.
+        nx, ny = area['_inside_normal']
         if direction == RequestArea.Request.ENTERING:
-            approach_pose = area['outside_staging_pose']
-            crossing_pose = area['inside_staging_pose']
+            staging_xy = area['outside_staging_pose']
+            far_xy = area['inside_staging_pose']
+            heading = math.atan2(ny, nx)
         elif direction == RequestArea.Request.EXITING:
-            approach_pose = area['inside_staging_pose']
-            crossing_pose = area['outside_staging_pose']
+            staging_xy = area['inside_staging_pose']
+            far_xy = area['outside_staging_pose']
+            heading = math.atan2(-ny, -nx)
         else:
             raise RuntimeError('Unknown entrance direction')
 
-        # Navigate to the safe side before requesting access.
-        self.get_logger().info(
-            f'{area_id}: moving to approach staging position')
-        self.navigate_to_pose(self.make_pose(*approach_pose))
+        staging_pose = (float(staging_xy[0]), float(staging_xy[1]), heading)
+
+        # A goal too close to the line can never be released: the robot
+        # parked there would still be over the line. Refuse it up front,
+        # before taking the entrance.
+        if path is not None and crossing_count == 1 and goal is not None:
+            sign = 1.0 if direction == RequestArea.Request.ENTERING else -1.0
+            gx, gy = self.xy(goal)
+            beyond = sign * inside_distance(area, (gx, gy))
+            needed = self.clear_distance()
+            if beyond < needed:
+                raise RuntimeError(
+                    f'The goal is only {beyond:.2f} m beyond the '
+                    f'{area_id} line; it must be at least {needed:.2f} m '
+                    f'beyond it so the robot is clear of the entrance')
 
         try:
-            # Wait (holding position) until the coordinator reports
-            # ownership of the entrance.
-            request_id, epoch = self.request_reservation(
-                area_id, direction)
+            # Decide first, before moving: the route crosses this entrance,
+            # so ask for it now, from the current position.
+            granted = self.request_reservation(
+                area_id, direction, return_none_if_lost=True)
 
+            if granted is None:
+                # Lost: go to the staging pose and ask again there.
+                self.get_logger().info(
+                    f'{area_id}: entrance is busy; going to the staging '
+                    f'pose to wait')
+                self.navigate_to_pose(self.make_pose(*staging_pose))
+                granted = self.request_reservation(area_id, direction)
+
+                if path is not None:
+                    # Plan again from the staging pose.
+                    path = self.compute_path(goal)
+                    crossings = self.find_crossings(path)
+                    if (not crossings
+                            or crossings[0][1:] != (area_id, direction)):
+                        # The route no longer needs this entrance.
+                        self.cleanup_after_failure(area_id, direction)
+                        return False
+                    arc = crossings[0][0]
+                    crossing_count = len(crossings)
+
+            request_id, epoch = granted
             self.get_logger().info(
-                f'{area_id}: reservation confirmed; crossing entrance')
+                f'{area_id}: reservation confirmed; going through')
 
-            # Cross only after the reservation is visible in our own state.
+            if path is None:
+                # Explicit entrance request without a planned path.
+                target = self.make_pose(
+                    float(far_xy[0]), float(far_xy[1]), heading)
+                reached_goal = False
+            elif crossing_count == 1:
+                # Only this entrance on the way: go straight to the goal.
+                target = goal
+                reached_goal = True
+            else:
+                # More entrances later: go just past this line, then plan
+                # again so the next entrance is handled from there.
+                target = self.pose_beyond_crossing(
+                    path, arc, area_id, direction)
+                reached_goal = target is None
+                if target is None:
+                    target = goal
+
             # If the doorway is blocked (for example by a dead robot)
             # Nav2 fails here and the mission is reported as failed.
             try:
-                self.navigate_to_pose(self.make_pose(*crossing_pose))
+                self.navigate_to_pose(target)
             except RuntimeError as exc:
                 raise RuntimeError(
                     f'{area_id}: could not cross the entrance; the '
                     f'doorway may be blocked ({exc})') from exc
 
-            # Clearance monitor releases only when the full padded
-            # footprint has crossed the far boundary.
+            # The clearance monitor releases the entrance once the whole
+            # padded footprint is on the far side of the line.
             self.wait_for_reservation_release(
-                area_id, request_id, epoch)
+                area_id, request_id, epoch, direction)
         except Exception:
             self.cleanup_after_failure(area_id, direction)
             raise
 
         self.get_logger().info(
             f'{area_id}: footprint clear and reservation released')
+        return reached_goal
 
     # ---------------------------------------------------------
     # Route execution
@@ -849,17 +1033,27 @@ class NavigationGateway(Node):
 
     def execute_waypoint(self, original_goal, explicit_area=''):
         goal = self.normalize_pose(original_goal)
-        crossings = 0
+        crossings_done = 0
 
         while True:
             path = self.compute_path(goal)
 
+            arc = 0.0
+            count = 1
             if explicit_area:
                 crossing = self.infer_explicit_direction(
                     explicit_area, goal)
+                explicit = True
                 explicit_area = ''
             else:
-                crossing = self.find_first_crossing(path)
+                explicit = False
+                found = self.find_crossings(path)
+                if found:
+                    arc = found[0][0]
+                    count = len(found)
+                    crossing = (found[0][1], found[0][2])
+                else:
+                    crossing = None
 
             if crossing is None:
                 self.navigate_to_pose(goal)
@@ -867,8 +1061,8 @@ class NavigationGateway(Node):
 
             area_id, direction = crossing
 
-            crossings += 1
-            if crossings > self.maximum_crossings:
+            crossings_done += 1
+            if crossings_done > self.maximum_crossings:
                 raise RuntimeError(
                     'Maximum entrance crossing count exceeded; '
                     'check the map and entrance geometry')
@@ -876,9 +1070,14 @@ class NavigationGateway(Node):
             self.get_logger().info(
                 f'Route requires {direction} crossing at {area_id}')
 
-            self.coordinate_entrance(area_id, direction)
-            # Recompute from the robot's new location after each crossing.
-            # The original destination remains unchanged.
+            reached_goal = self.coordinate_entrance(
+                area_id, direction, goal=goal,
+                path=None if explicit else path,
+                arc=arc, crossing_count=count)
+            if reached_goal:
+                return
+            # Otherwise plan again from the robot's new location. The
+            # original destination remains unchanged.
 
     def infer_explicit_direction(self, area_id, goal):
         if area_id not in self.areas:
@@ -921,13 +1120,7 @@ class NavigationGateway(Node):
             if request.navigation_type == NavigateGoal.Request.NAVIGATE_TO_POSE:
                 goal = self.normalize_pose(request.goal_pose)
 
-                if request.area_id:
-                    area_id, direction = self.infer_explicit_direction(
-                        request.area_id, goal)
-                    self.coordinate_entrance(area_id, direction)
-                    self.execute_waypoint(goal)
-                else:
-                    self.execute_waypoint(goal)
+                self.execute_waypoint(goal, explicit_area=request.area_id)
 
             elif request.navigation_type == NavigateGoal.Request.NAVIGATE_THROUGH_POSES:
                 if not request.poses:

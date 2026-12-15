@@ -48,27 +48,33 @@ robots:
     compute_path_to_pose_action: "/four_wheels_robot/compute_path_to_pose"
     compute_path_through_poses_action: "/four_wheels_robot/compute_path_through_poses"
 
+# Each entrance is described by ONE line plus two staging poses.
+#
+#   line                 Two points [x, y] across the doorway. When a planned
+#                        route crosses this line, the coordination starts.
+#   outside_staging_pose [x, y] on the OUTSIDE of the line. A robot waits here
+#                        before ENTERING the area.
+#   inside_staging_pose  [x, y] on the INSIDE of the line. A robot waits here
+#                        before LEAVING the area.
+#
+# The two staging poses must be on opposite sides of the line. Crossing from
+# the outside side to the inside side is ENTERING, the other way is LEAVING.
+# A robot's hold on the entrance is released once its whole padded footprint
+# is on the far side of the line. Robot heading at the staging poses is
+# worked out automatically (facing the direction of travel).
 areas:
   left_space_entrance:
-    entry_line:
-      - [-5.011, 2.427]
-      - [-4.411, 2.427]
+    line:
+      - [-2.5, 0.19]
+      - [-5.34, 0.194]
 
-    exit_line:
-      - [-5.011, 3.027]
-      - [-4.411, 3.027]
-
-    outside_staging_pose: [-4.711, 1.827, 1.5708]
-    inside_staging_pose: [-4.711, 3.027, 1.5708]
+    outside_staging_pose: [-1.96, -0.309]
+    inside_staging_pose: [-2.51, 1.5]
 
   right_space_entrance:
-    entry_line:
-      - [3.489, 2.427]
-      - [4.089, 2.427]
+    line:
+      - [3.0, 0.368]
+      - [4.75, 0.368]
 
-    exit_line:
-      - [3.489, 3.027]
-      - [4.089, 3.027]
-
-    outside_staging_pose: [3.789, 1.827, 1.5708]
-    inside_staging_pose: [3.789, 3.027, 1.5708]
+    outside_staging_pose: [4.61, -1.05]
+    inside_staging_pose: [4.55, 2.28]
