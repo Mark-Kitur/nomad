@@ -77,8 +77,8 @@ def generate_launch_description():
             '-name', 'four_wheels_robot', 
             '-topic', 'robot_description',
             '-x', '0.0',
-            '-y', '0.0',
-            '-z', '0.56'
+            '-y', '-1.0',
+            '-z', '0.6'
         ],
         output='screen'
     )
@@ -136,10 +136,10 @@ def generate_launch_description():
     #     arguments=['0', '0', '0', '0', '0', '0','base_footprint', 'four_wheels_robot/base_footprint/lidar_link']
     # )
     ld = LaunchDescription([
-        declare_use_sim_time,
-        gz_sim,
-        clock_bridge,
-        robot_state_publisher,
+        # declare_use_sim_time,
+        #gz_sim,
+        #clock_bridge,
+        # robot_state_publisher,
         # joint_state_publisher_gui,
         rviz,
         spawn_entity,

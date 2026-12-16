@@ -12,7 +12,7 @@ setup(
         ('share/ament_index/resource_index/packages',
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
-        (os.path.join('share', package_name, 'launch'), glob('launch/*.py')),
+        (os.path.join('share', package_name, 'launch'), glob('launch/*')),
         (os.path.join('share', package_name, 'urdf'),glob('urdf/*')),
         (os.path.join('share',package_name,'config'),glob('config/*')),
         (os.path.join('share',package_name,'map'),glob('map/*')),
@@ -31,6 +31,9 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            "ardu = four_wheels_robot.talk_arduino:main",
+            "ai=four_wheels_robot.image_processing:main",
+            "bb=four_wheels_robot.AI_blackboard:main",
         ],
     },
 )
