@@ -126,10 +126,10 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
-        set_model_path,
-        gazebo,
-        bridge,
+        #set_model_path,
+        #gazebo,
+        #bridge,
         four_wheels_state_publisher,
         spawn_four_wheels,
-        rviz
+        #rviz
     ])

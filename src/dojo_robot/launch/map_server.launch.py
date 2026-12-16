@@ -19,7 +19,7 @@ def generate_launch_description():
             name="map_server",
             output="screen",
             parameters=[{
-                "use_sim_time": True,
+                "use_sim_time": False,
                 "yaml_filename": map_file,
                 "topic_name": "/map",
                 "frame_id": "map",
@@ -31,7 +31,7 @@ def generate_launch_description():
             name="lifecycle_manager_map",
             output="screen",
             parameters=[{
-                "use_sim_time": True,
+                "use_sim_time": False,
                 "autostart": True,
                 "node_names": ["map_server"],
             }],

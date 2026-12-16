@@ -10,7 +10,7 @@ from launch.substitutions import LaunchConfiguration
 
 def generate_launch_description():
     declare_use_sim_time = DeclareLaunchArgument(
-        "use_sim_time",default_value="true", description="Use sim time"
+        "use_sim_time",default_value="false", description="Use sim time"
     )
     use_sim_time = LaunchConfiguration("use_sim_time", default=True)
     pkg_name = "four_wheels_robot"

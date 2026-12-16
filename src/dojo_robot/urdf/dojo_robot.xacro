@@ -58,8 +58,10 @@
 
     </xacro:macro>
 
-    <xacro:wheel prefix="dojo_front_left"/>
-    <xacro:wheel prefix="dojo_front_right"/>
+    <!--Removed front wheels-->
+
+    <!-- <xacro:wheel prefix="dojo_front_left"/>
+    <xacro:wheel prefix="dojo_front_right"/> -->
     <xacro:wheel prefix="dojo_back_left"/>
     <xacro:wheel prefix="dojo_back_right"/>
 
@@ -125,11 +127,13 @@
 
     </xacro:macro>
 
-    <xacro:wheel_joint prefix="dojo_front_left"
+    <!--Remved front wheels-->
+
+    <!-- <xacro:wheel_joint prefix="dojo_front_left"
                        x="0.10" y="0.162"/>
 
     <xacro:wheel_joint prefix="dojo_front_right"
-                       x="0.10" y="-0.162"/>
+                       x="0.10" y="-0.162"/> -->
 
     <xacro:wheel_joint prefix="dojo_back_left"
                        x="-0.10" y="0.162"/>
@@ -139,7 +143,7 @@
 
     <!-- ================= LIDAR ================= -->
 
-    <link name="laser_link">
+    <link name="laser">
 
         <visual>
             <geometry>
@@ -152,7 +156,7 @@
 
     <joint name="laser_joint" type="fixed">
         <parent link="base_link"/>
-        <child link="laser_link"/>
+        <child link="laser"/>
         <origin xyz="0 0 0.05" rpy="0 0 0"/>
     </joint>
 
@@ -221,234 +225,57 @@
 
     <!-- ================= ROS2 CONTROL ================= -->
 
-    <ros2_control name="GazeboSystem" type="system">
+   	<ros2_control name = "Four_Wheel_Hardware" type = "system">
 
-        <hardware>
-            <plugin>gz_ros2_control/GazeboSimSystem</plugin>
-        </hardware>
+		<hardware>
+			<plugin>four_wheel_hardware/DiffBotSystemHardware</plugin>
+			<param name="hw_start_duration_sec">3</param>
+			<param name="hw_stop_duration_sec">3</param>
 
-        <joint name="dojo_front_left_wheel_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="velocity"/>
-            <state_interface name="position"/>
-        </joint>
+			<param name="serial_port">/dev/ttyACM0</param>
+			<param name="baudrate">115200</param>
+		</hardware>
 
-        <joint name="dojo_front_right_wheel_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="velocity"/>
-            <state_interface name="position"/>
-        </joint>
+		<!-- <joint name="front_left_joint">
+			<command_interface name = "velocity">
+			</command_interface>
+			<state_interface name = "position" />
+			<state_interface name = "velocity" />
 
-        <joint name="dojo_back_left_wheel_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="velocity"/>
-            <state_interface name="position"/>
-        </joint>
+		</joint> -->
 
-        <joint name="dojo_back_right_wheel_joint">
-            <command_interface name="velocity"/>
-            <state_interface name="velocity"/>
-            <state_interface name="position"/>
-        </joint>
+		<joint name="back_left_dojo">
+			<command_interface name = "velocity">
+			</command_interface>
+			<state_interface name = "position" />
+			<state_interface name = "velocity" />
 
-        <sensor name="imu_sensor">
-            <state_interface name="orientation.x"/>
-            <state_interface name="orientation.y"/>
-            <state_interface name="orientation.z"/>
-            <state_interface name="orientation.w"/>
+		</joint>
 
-            <state_interface name="angular_velocity.x"/>
-            <state_interface name="angular_velocity.y"/>
-            <state_interface name="angular_velocity.z"/>
+		<!-- <joint name="front_right_joint">
+			<command_interface name = "velocity">
+			</command_interface>
+			<state_interface name = "position" />
+			<state_interface name = "velocity" />
 
-            <state_interface name="linear_acceleration.x"/>
-            <state_interface name="linear_acceleration.y"/>
-            <state_interface name="linear_acceleration.z"/>
-        </sensor>
+		</joint> -->
 
-    </ros2_control>
 
-    <!-- ================= GAZEBO ROS2 CONTROL PLUGIN ================= -->
+		<joint name="back_right_dojo">
+			<command_interface name = "velocity">
+			</command_interface>
+			<state_interface name = "position" />
+			<state_interface name = "velocity" />
 
-    <gazebo>
-    <plugin filename="gz_ros2_control-system"
-            name="gz_ros2_control::GazeboSimROS2ControlPlugin">
+		</joint>
 
-        <parameters>$(find dojo_robot)/config/dojo_controllers.yaml</parameters>
+		<joint name="offload_joint">
+			<command_interface name = "velocity">
+			</command_interface>
+			<state_interface name = "position" />
+			<state_interface name = "velocity" />
+		</joint>
 
-        <ros>
-            <namespace>dojo_robot</namespace>
-            <remapping>/robot_description:=/dojo_robot/robot_description</remapping>
-        </ros>
-
-    </plugin>
-    </gazebo>
-
-    <!-- ================= WHEEL FRICTION ================= -->
-
-    <gazebo reference="dojo_front_left_wheel">
-        <mu1>10.0</mu1>
-        <mu2>5.0</mu2>
-    </gazebo>
-
-    <gazebo reference="dojo_front_right_wheel">
-        <mu1>10.0</mu1>
-        <mu2>5.0</mu2>
-    </gazebo>
-
-    <gazebo reference="dojo_back_left_wheel">
-        <mu1>10.0</mu1>
-        <mu2>5.0</mu2>
-    </gazebo>
-
-    <gazebo reference="dojo_back_right_wheel">
-        <mu1>10.0</mu1>
-        <mu2>5.0</mu2>
-    </gazebo>
-
-    <!-- ================= LIDAR SENSOR ================= -->
-
-    <gazebo reference="laser_link">
-
-        <sensor name="laser_sensor" type="gpu_lidar">
-
-            <pose relative_to="laser_link">0 0 0 0 0 0</pose>
-
-            <topic>/dojo_robot/scan</topic>
-            <update_rate>20</update_rate>
-            <gz_frame_id>dojo_robot/laser_link</gz_frame_id>
-
-            <lidar>
-                <scan>
-                    <horizontal>
-                        <samples>720</samples>
-                        <resolution>1</resolution>
-                        <min_angle>-3.14</min_angle>
-                        <max_angle>3.14</max_angle>
-                    </horizontal>
-                </scan>
-
-                <range>
-                    <min>0.01</min>
-                    <max>20.0</max>
-                    <resolution>0.005</resolution>
-                </range>
-
-                <noise>
-                    <type>gaussian</type>
-                    <mean>0.0</mean>
-                    <stddev>0.001</stddev>
-                </noise>
-            </lidar>
-
-            <always_on>true</always_on>
-            <visualize>true</visualize>
-
-        </sensor>
-
-    </gazebo>
-
-    <!-- ================= IMU SENSOR ================= -->
-
-    <gazebo reference="imu_link">
-
-        <sensor name="imu_sensor" type="imu">
-
-            <always_on>true</always_on>
-            <update_rate>20</update_rate>
-
-            <gz_frame_id>imu_link</gz_frame_id>
-
-            <topic>/dojo_robot/imu</topic>
-
-            <imu>
-                <angular_velocity>
-                    <x>
-                        <noise type="gaussian">
-                            <mean>0.0</mean>
-                            <stddev>0.001</stddev>
-                        </noise>
-                    </x>
-                    <y>
-                        <noise type="gaussian">
-                            <mean>0.0</mean>
-                            <stddev>0.001</stddev>
-                        </noise>
-                    </y>
-                    <z>
-                        <noise type="gaussian">
-                            <mean>0.0</mean>
-                            <stddev>0.001</stddev>
-                        </noise>
-                    </z>
-                </angular_velocity>
-
-                <linear_acceleration>
-                    <x>
-                        <noise type="gaussian">
-                            <mean>0.0</mean>
-                            <stddev>0.02</stddev>
-                        </noise>
-                    </x>
-                    <y>
-                        <noise type="gaussian">
-                            <mean>0.0</mean>
-                            <stddev>0.02</stddev>
-                        </noise>
-                    </y>
-                    <z>
-                        <noise type="gaussian">
-                            <mean>0.0</mean>
-                            <stddev>0.02</stddev>
-                        </noise>
-                    </z>
-                </linear_acceleration>
-            </imu>
-
-            <plugin filename="gz-sim-imu-system"
-                    name="gz::sim::systems::Imu">
-                <topic>/dojo_robot/imu</topic>
-            </plugin>
-
-        </sensor>
-
-    </gazebo>
-
-    <!-- ================= CAMERA SENSOR ================= -->
-
-    <gazebo reference="camera_link">
-
-        <sensor type="camera" name="cameral">
-
-            <update_rate>30.0</update_rate>
-            <always_on>true</always_on>
-            <topic>/dojo_robot/camera</topic>
-
-            <camera name="head">
-
-                <horizontal_fov>1.396234</horizontal_fov>
-
-                <image>
-                    <width>800</width>
-                    <height>600</height>
-                    <format>R8G8B8</format>
-                </image>
-
-                <clip>
-                    <near>0.02</near>
-                    <far>300</far>
-                </clip>
-
-                <noise>
-                    <type>gaussian</type>
-                    <mean>0.0</mean>
-                    <stddev>0.007</stddev>
-                </noise>
-
-            </camera>
-
-        </sensor>
-
-    </gazebo>
+		</ros2_control>
 
 </robot>

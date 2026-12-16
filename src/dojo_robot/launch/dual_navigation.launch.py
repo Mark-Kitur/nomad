@@ -50,12 +50,12 @@ def generate_launch_description():
         ),
 
         # RViz for both robots
-        Node(
-            package="rviz2",
-            executable="rviz2",
-            name="dual_robot_rviz",
-            arguments=["-d", rviz_config],
-            parameters=[{"use_sim_time": True}],
-            output="screen",
-        ),
+        # Node(
+        #     package="rviz2",
+        #     executable="rviz2",
+        #     name="dual_robot_rviz",
+        #     arguments=["-d", rviz_config],
+        #     parameters=[{"use_sim_time": False}],
+        #     output="screen",
+        # ),
     ])

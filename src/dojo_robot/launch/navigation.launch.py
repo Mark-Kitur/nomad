@@ -20,7 +20,7 @@ def generate_launch_description():
     # Simulation time
     declare_use_sim_time = DeclareLaunchArgument(
         "use_sim_time",
-        default_value="true",
+        default_value="false",
         description="Use simulation time"
     )
     use_sim_time = LaunchConfiguration("use_sim_time")

@@ -15,6 +15,7 @@ def generate_launch_description():
     # Package locations
     dojo_share = get_package_share_directory('dojo_robot')
     four_wheels_share = get_package_share_directory('four_wheels_robot')
+
     ros_gz_share = get_package_share_directory('ros_gz_sim')
 
     # Simple world from four_wheels_robot
@@ -39,28 +40,28 @@ def generate_launch_description():
     )
 
     # Start Gazebo only once
-    gazebo = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(ros_gz_share, 'launch', 'gz_sim.launch.py')
-        ),
-        launch_arguments={
-            'gz_args': f'-r {world_path}'
-        }.items()
-    )
+    # gazebo = IncludeLaunchDescription(
+    #     PythonLaunchDescriptionSource(
+    #         os.path.join(ros_gz_share, 'launch', 'gz_sim.launch.py')
+    #     ),
+    #     launch_arguments={
+    #         'gz_args': f'-r {world_path}'
+    #     }.items()
+    # )
 
-    # Bridge Gazebo topics to ROS 2
-    bridge = Node(
-        package='ros_gz_bridge',
-        executable='parameter_bridge',
-        parameters=[{
-            'config_file': os.path.join(
-                dojo_share,
-                'config',
-                'bridge.yaml'
-            )
-        }],
-        output='screen'
-    )
+    # # Bridge Gazebo topics to ROS 2
+    # bridge = Node(
+    #     package='ros_gz_bridge',
+    #     executable='parameter_bridge',
+    #     parameters=[{
+    #         'config_file': os.path.join(
+    #             dojo_share,
+    #             'config',
+    #             'bridge.yaml'
+    #         )
+    #     }],
+    #     output='screen'
+    # )
 
     # Generate the Dojo robot description
     dojo_description = ParameterValue(
@@ -87,7 +88,7 @@ def generate_launch_description():
                 'config',
                 'ekf.yaml'
             ),
-            {'use_sim_time': True}
+            {'use_sim_time': False}
         ]
     )
 
@@ -104,7 +105,7 @@ def generate_launch_description():
                 'config',
                 'ekf.yaml'
             ),
-            {'use_sim_time': True}
+            {'use_sim_time': False}
         ]
     )
 
@@ -226,14 +227,14 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
-        set_model_path,
-        gazebo,
-        bridge,
+        #set_model_path,
+        #gazebo,
+        #bridge,
         dojo_state_publisher,
         four_wheels_state_publisher,
-        dojo_ekf,
-        four_wheels_ekf,
-        spawn_dojo,
-        spawn_four_wheels,
+        #dojo_ekf,
+        #four_wheels_ekf,
+        #spawn_dojo,
+        #spawn_four_wheels,
         delayed_controller_spawners
     ])

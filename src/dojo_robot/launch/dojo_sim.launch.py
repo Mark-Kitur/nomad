@@ -123,10 +123,10 @@ def generate_launch_description():
         output='screen'
     )
     return LaunchDescription([
-        set_model_path,
-        gazebo,
+        #set_model_path,
+        #gazebo,
         robot_state_publisher,
-        bridge,
+        #bridge,
         spawn_robot,
-        rviz
+        #rviz
     ])

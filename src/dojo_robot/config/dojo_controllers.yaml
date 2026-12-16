@@ -36,7 +36,7 @@
     open_loop: false
     enable_odom_tf: false
     use_stamped_vel: true
-    use_sim_time: true
+    use_sim_time: false
 
     linear.x.has_velocity_limits: true
     linear.x.has_acceleration_limits: true
