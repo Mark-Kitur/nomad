@@ -170,7 +170,7 @@ local_costmap:
       width: 6
       height: 6
       introspection_mode: "disabled"
-      footprint: "[[0.16, 0.16], [0.16, -0.16], [-0.16, -0.160], [-0.16, 0.160]]"
+      footprint: "[[0.15, 0.15], [0.15, -0.15], [-0.15, -0.150], [-0.15, 0.150]]"
       plugins: ["obstacle_layer", "voxel_layer", "denoise_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"

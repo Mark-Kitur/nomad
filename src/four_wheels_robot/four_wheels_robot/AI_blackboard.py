@@ -1,32 +1,26 @@
+
 import time
 import json
 import os
 from threading import Thread
 
-
-from std_msgs.msg import String, Float64MultiArray
-
-
 import py_trees
 from py_trees.timers import Timer
 import rclpy
-from rclpy.parameter import Parameter
-from std_msgs.msg import String
+from std_msgs.msg import String, Float64MultiArray
 
 from .nav_behaviour import NavigateToBin, BIN_POSES
 
 S = py_trees.common.Status
 
 OBJECT_CLASSES = ["plastic", "organic", "metal"]
-GATE_CLASSES = ["closed_gate", "open_gate"]
-
 JSON_PATH = os.path.expanduser("~/ros2_ws/mission.json")
 
 
 # ─── Detection / condition behaviours ─────────────────────────────────
 
 class DetectAt(py_trees.behaviour.Behaviour):
-    """Waits for a /class_detected message in `accepted`. On timeout uses `default`."""
+    """Waits for a /waste/class message in `accepted`. On timeout uses `default`."""
 
     def __init__(self, name, node, key, accepted, timeout=None, default=None, marks=None):
         super().__init__(name)
@@ -44,7 +38,7 @@ class DetectAt(py_trees.behaviour.Behaviour):
         self.bb.register_key(key=key, access=py_trees.common.Access.WRITE)
         self.bb.set(key, "none")
 
-        node.create_subscription(String, "/class_detected", self.callback, 10)
+        node.create_subscription(String, "/waste/class", self.callback, 10)
 
     def callback(self, msg: String):
         if self.active and msg.data in self.accepted:
@@ -52,7 +46,7 @@ class DetectAt(py_trees.behaviour.Behaviour):
 
     def initialise(self):
         self.result = None
-        self.t0 = time.monotonic()          # real time, not sim time
+        self.t0 = time.monotonic()
         self.active = True
 
     def update(self):
@@ -64,7 +58,7 @@ class DetectAt(py_trees.behaviour.Behaviour):
             if self.default is not None:
                 self.bb.set(self.key, self.default)
                 if self.marks is not None:
-                    self.marks[f"{self.key}_fallback"] = True   # logged in JSON
+                    self.marks[f"{self.key}_fallback"] = True
                 return S.SUCCESS
             return S.FAILURE
         return S.RUNNING
@@ -97,8 +91,7 @@ def delay(name, secs):
 class Offload(py_trees.behaviour.Behaviour):
     """Publishes 1.0, holds for `hold` seconds, then publishes 0.0."""
 
-    def __init__(self, name, node, hold=3.0,
-                 topic="/offload_controller/commands"):
+    def __init__(self, name, node, hold=3.0, topic="/offload_controller/commands"):
         super().__init__(name)
         self.node = node
         self.hold = hold
@@ -112,25 +105,24 @@ class Offload(py_trees.behaviour.Behaviour):
 
     def initialise(self):
         self.t0 = time.monotonic()
-        self._send(1.0)                       # start offloading
+        self._send(1.0)
 
     def update(self):
         if time.monotonic() - self.t0 < self.hold:
-            self._send(1.0)                   # keep commanding (10 Hz tick)
+            self._send(1.0)
             return S.RUNNING
-        self._send(0.0)                       # return to rest
+        self._send(0.0)
         return S.SUCCESS
 
     def terminate(self, new_status):
-        if new_status == S.INVALID:           # interrupted/stopped: reset
+        if new_status == S.INVALID:
             self._send(0.0)
-
 
 
 # ─── Timing ───────────────────────────────────────────────────────────
 
 class Mark(py_trees.behaviour.Behaviour):
-    """Stores a real-time checkpoint (or a fixed value) in the shared `marks` dict."""
+    """Stores a real-time checkpoint in the shared `marks` dict."""
 
     def __init__(self, name, marks, label, value=None):
         super().__init__(name)
@@ -150,23 +142,24 @@ def build_entry(marks, obj, status):
         return None
 
     legs = {
-        "to_cam_sec":      leg("start", "at_cam"),
-        "detect_object_sec": leg("at_cam", "detected"),
-        "to_pickup_sec":   leg("pickup_depart", "at_pickup"),
-        "detect_gate_sec": leg("gate_detect_start", "gate_detected"),
-        "via_route_sec":   leg("route_start", "route_done"),
-        "to_drop_sec":     leg("drop_start", "end"),
-        "to_drop_sec": leg("drop_start", "drop_done"),
-        "offload_sec": leg("drop_done", "end"),
+        "to_cam_sec":        leg("start", "at_cam"),
+        "detect_object_sec": leg("wait_done", "detected"),
+        "to_pickup_sec":     leg("pickup_depart", "at_pickup"),
+#        "to_align_point_sec": leg("start_align",  "finish_align"),
+
+        "to_entry_gate_sec": leg("entry_depart", "at_entry"),
+#        "to_align_point_sec": leg("start_align",  "finish_align"),
+        "to_extra_point_sec":   leg("extra_depart", "at_extra"),
+        "to_drop_sec":       leg("drop_start", "at_drop"),
+        "rotate_sec":         leg("at_drop", "drop_done"),
+        "offload_sec":       leg("drop_done", "end"),
     }
     total = leg("start", "end")
 
     entry = {
         "status": status,
         "object": obj,
-        "route": marks.get("route"),
         "object_fallback": marks.get("object_detected_fallback", False),
-        "gate_fallback": marks.get("gate_state_fallback", False),
         "total_sec": total,
         **legs,
     }
@@ -226,45 +219,40 @@ class MissionTimerStop(py_trees.behaviour.Behaviour):
 # ─── Mission builder ──────────────────────────────────────────────────
 
 def make_mission(node, obj, marks):
-    """pickup -> wait -> detect gate -> gate or ramp -> drop point."""
-
-    via_gate = py_trees.composites.Sequence(name=f"ViaGate_{obj}", memory=True)
-    via_gate.add_children([
-        IsObject(f"GateIsOpen_{obj}", "open_gate", key="gate_state"),
-        nav(node, f"gate_{obj}", "gate"),
-        Mark(f"Route_gate_{obj}", marks, "route", "gate"),
-    ])
-
-    via_ramp = py_trees.composites.Sequence(name=f"ViaRamp_{obj}", memory=True)
-    via_ramp.add_children([
-        nav(node, f"ramp_{obj}", "ramp"),
-        Mark(f"Route_ramp_{obj}", marks, "route", "ramp"),
-    ])
-
-    gate_or_ramp = py_trees.composites.Selector(name=f"GateOrRamp_{obj}", memory=True)
-    gate_or_ramp.add_children([via_gate, via_ramp])
-
+    """pickup -> entry gate (wait to open) -> drop point -> offload."""
     mission = py_trees.composites.Sequence(name=f"Mission_{obj}", memory=True)
     mission.add_children([
         IsObject(f"Is_{obj}", obj),
-        delay(f"small_wait_{obj}", 3),
+        delay(f"small_wait_{obj}", 2),
         Mark(f"M_pickup_depart_{obj}", marks, "pickup_depart"),
         nav(node, f"{obj}_pickup", f"{obj}_pickup"),
         Mark(f"M_at_pickup_{obj}", marks, "at_pickup"),
-        delay(f"Wait_pickup_{obj}", 3),
-        Mark(f"M_gate_detect_start_{obj}", marks, "gate_detect_start"),
-        DetectAt(f"DetectGateState_{obj}", node, "gate_state", GATE_CLASSES,
-                 timeout=10.0, default="closed_gate", marks=marks),   # unsure -> ramp
-        Mark(f"M_gate_detected_{obj}", marks, "gate_detected"),
-        delay(f"Process_gate_state_{obj}", 2),
-        Mark(f"M_route_start_{obj}", marks, "route_start"),
-        gate_or_ramp,
-        Mark(f"M_route_done_{obj}", marks, "route_done"),
-        delay(f"final_stretch_{obj}", 2),
+        delay(f"Wait_pickup_{obj}", 5),
+
+        #Mark(f"M_start_align_{obj}", marks, "start_align"),
+        #nav(node,f"ALigned_{obj}", "align_point"),
+        #Mark(f'M_at_align_point_{obj}", marks, "finish_align"),
+
+#       Mark(f"M_start_align_{obj}", marks, "start_align"),
+#        nav(node, f"Aligned_{obj}", "align_point"),
+#        Mark(f"M_at_align_point_{obj}", marks, "finish_align"),
+#       delay(f"Wait_for_align_{obj}", 3),
+
+        Mark(f"M_entry_depart_{obj}", marks, "entry_depart"),
+        nav(node, f"entry_gate_{obj}", "entry_gate"),
+        Mark(f"M_at_entry_{obj}", marks, "at_entry"),
+        delay(f"Wait_gate_open_{obj}", 4),
+
+        Mark(f"M_extra_depart_{obj}", marks, "extra_depart"),
+        nav(node, f"extra_point_{obj}", "extra_point"),
+        Mark(f"M_at_extra_{obj}", marks, "at_extra"),
+
         Mark(f"M_drop_start_{obj}", marks, "drop_start"),
         nav(node, f"{obj}_droppoint", f"{obj}_droppoint"),
-        Mark(f"M_drop_done_{obj}", marks, "drop_done"),     # arrived at drop point
-        Offload(f"Offload_{obj}", node, hold=3.0),   
+        #delay(f"Rotate_{obj}",2),
+        #nav(node,f"Final_rotation_{obj}","rotate"),
+        Mark(f"M_drop_done_{obj}", marks, "drop_done"),
+        Offload(f"Offload_{obj}", node, hold=3.0),
     ])
     return mission
 
@@ -273,12 +261,11 @@ def make_mission(node, obj, marks):
 
 def main(args=None):
     rclpy.init(args=args)
-    node = rclpy.create_node(
-        "bt_node",
-        parameter_overrides=[Parameter("use_sim_time", Parameter.Type.BOOL, True)],
-    )
+    # use_sim_time is NOT forced here: simulation -> pass `--ros-args -p use_sim_time:=true`,
+    # real robot -> pass nothing.
+    node = rclpy.create_node("bt_node")
 
-    marks = {}   # shared checkpoints for this run
+    marks = {}
 
     go_cam = nav(node, "cam_point", "cam_point")
     detect = DetectAt("DetectObject", node, "object_detected", OBJECT_CLASSES,
@@ -289,20 +276,21 @@ def main(args=None):
 
     one_cycle = py_trees.composites.Sequence(name="OneCycle", memory=True)
     one_cycle.add_children([
-        Mark("CycleStart", marks, "start"),          # clock starts at the start point
+        Mark("CycleStart", marks, "start"),
         go_cam,
         Mark("M_at_cam", marks, "at_cam"),
+        delay(f"Wait_for_stable_detection",8),
+        Mark("M_wait_done", marks, "wait_done"),
         detect,
         Mark("M_detected", marks, "detected"),
         sorter,
-        MissionTimerStop("CycleStop", marks, JSON_PATH),   # clock stops + JSON write
+        MissionTimerStop("CycleStop", marks, JSON_PATH),
     ])
 
     root = one_cycle
     root.setup_with_descendants()
     Thread(target=rclpy.spin, args=(node,), daemon=True).start()
 
-    # read-only client so a failed run can still be logged with its object
     main_bb = py_trees.blackboard.Client(name="main")
     main_bb.register_key(key="object_detected", access=py_trees.common.Access.READ)
 
@@ -310,7 +298,7 @@ def main(args=None):
     try:
         while rclpy.ok():
             root.tick_once()
-            if tick % 10 == 0:                       # print tree about once per second
+            if tick % 10 == 0:
                 print(py_trees.display.unicode_tree(root, show_status=True))
             tick += 1
 
@@ -331,7 +319,7 @@ def main(args=None):
                     print(f"[main] JSON write error: {e}")
                 break
 
-            time.sleep(0.1)                          # 10 Hz tick
+            time.sleep(0.1)
     except KeyboardInterrupt:
         print("\nStopped by user.")
     finally:

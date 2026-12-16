@@ -7,16 +7,16 @@ from nav2_msgs.action import NavigateToPose
 from rclpy.action import ActionClient
 
 BIN_POSES = {
-    "cam_point":            (0.792,  -0.542,  0),
-    "plastic_pickup":       (0.999,  1.610,   1.57),    
-    "organic_pickup":       (0.999,  1.610,   1.57),
-    "metal_pickup":         (0.999,  1.610,   1.57),
-    "plastic_droppoint":    (0.2631,   0.0312,  0),    
-    "organic_droppoint":    (0.2631,   0.0312,  0),
-    "metal_droppoint":      (0.2631,   0.0312,  0),
-    "entry_gate" :          (01.412, 1.021,  2.3565),
-    "gate":                 (1.464,   0.06,  3.142*0.75),
-    "ramp":                 (1.464,   0.06,  3.142*0.75)
+    "cam_point":         (01.06,  0.18, 0),
+    "plastic_pickup":    (-0.12,  -2.42, 3.142),
+    "organic_pickup":    (-0.12,   -1.35, 3.142),
+    "metal_pickup":      (-0.15,   -1.33, 3.142),
+    "plastic_droppoint": (-0.11,  -0.63, 3.142),
+    "organic_droppoint": (-0.60,  0.02, 4.71),
+    "metal_droppoint":   (-1.14,  0.06, 4.71),
+    "entry_gate":        (-4.15,   -0.09,  0),
+    "extra_point":             (-1.1202,  -1.5486, 0.0),
+#    "align_point":    (-2.53, -1.78, 3.142),
 }
 
 
@@ -28,10 +28,6 @@ class NavigateToBin(py_trees.behaviour.Behaviour):
         self.node = node
         self.x, self.y, self.yaw = x, y, yaw
         self.client = ActionClient(node, NavigateToPose, "navigate_to_pose")
-
-        self.bb = self.attach_blackboard_client(name=name)
-        self.bb.register_key(key="object_detected", access=py_trees.common.Access.WRITE)
-
         self._reset()
 
     def _reset(self):
@@ -78,7 +74,6 @@ class NavigateToBin(py_trees.behaviour.Behaviour):
 
         status = self.result_future.result().status
         if status == GoalStatus.STATUS_SUCCEEDED:
-            #self.bb.object_detected = "none"          # consume the detection
             self.feedback_message = "arrived"
             return py_trees.common.Status.SUCCESS
 
@@ -86,7 +81,7 @@ class NavigateToBin(py_trees.behaviour.Behaviour):
         return py_trees.common.Status.FAILURE
 
     def terminate(self, new_status):
-        """If we are interrupted while running, cancel the Nav2 goal."""
+        """If interrupted while running, cancel the Nav2 goal."""
         if (
             self.status == py_trees.common.Status.RUNNING
             and self.goal_handle is not None
