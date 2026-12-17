@@ -1,4 +1,4 @@
-controller_manager:
+/**/controller_manager:
   ros__parameters:
     update_rate: 50
 
@@ -17,7 +17,7 @@ offload_controller:
       - offload_joint
     interface_name: velocity
 
-velocity_controller:
+/**/velocity_controller:
   ros__parameters:
     # enable_odom_tf: false # to enable only the ekf node to publish the odom->base_footprint transform
     # #,"front_left_wheel_joint"] 
@@ -36,7 +36,7 @@ velocity_controller:
 
     publish_rate: 50.0
 
-    open_loop: true
+    open_loop: false
     enable_odom_tf: false
     use_stamped_vel: true
 

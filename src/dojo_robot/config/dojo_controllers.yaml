@@ -2,57 +2,55 @@
   ros__parameters:
     update_rate: 50
 
-    joint_state_broadcaster:
+    joint_state_broadcaster_dojo:
       type: joint_state_broadcaster/JointStateBroadcaster
 
-    velocity_controller:
+    velocity_controller_dojo:
       type: diff_drive_controller/DiffDriveController
 
+    offload_controller_dojo:
+      type: forward_command_controller/ForwardCommandController
 
-    imu_sensor_broadcaster:
-      type: imu_sensor_broadcaster/IMUSensorBroadcaster
-
-/**/imu_sensor_broadcaster:
+offload_controller_dojo:
   ros__parameters:
-    sensor_name: "imu_sensor"
-    frame_id: "imu_link"
+    joints:
+      - offload_joint
+    interface_name: velocity
 
-/**/velocity_controller:
+
+/**/velocity_controller_dojo:
   ros__parameters:
-    left_wheel_names: ["dojo_back_left_wheel_joint","dojo_front_left_wheel_joint"]
-    right_wheel_names: ["dojo_back_right_wheel_joint","dojo_front_right_wheel_joint"]
-      
+    left_wheel_names: ["dojo_back_left_wheel_joint"]
+    right_wheel_names: ["dojo_back_right_wheel_joint"]
+
     wheel_separation: 0.26
     wheel_radius: 0.0425
 
     odom_frame_id: odom
     base_frame_id: base_footprint
-    
+
     pose_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
     twist_covariance_diagonal: [0.001, 0.001, 0.001, 0.001, 0.001, 0.01]
 
     publish_rate: 50.0
 
     open_loop: false
-    enable_odom_tf: false
+    enable_odom_tf: false         # set to false RF2O publishes dojo_robot/odom
     use_stamped_vel: true
     use_sim_time: false
 
     linear.x.has_velocity_limits: true
     linear.x.has_acceleration_limits: true
     linear.x.has_jerk_limits: false
-    linear.x.max_velocity: 5.0
+    linear.x.max_velocity: 1.0     # more realistic for real robot
     linear.x.min_velocity: -1.0
-    linear.x.max_acceleration: 5.0
-    linear.x.max_jerk: 0.0
-    linear.x.min_jerk: 0.0
+    linear.x.max_acceleration: 1.5
+    linear.x.min_acceleration: -1.5
 
     angular.z.has_velocity_limits: true
     angular.z.has_acceleration_limits: true
     angular.z.has_jerk_limits: false
-    angular.z.max_velocity: 5.0
-    angular.z.min_velocity: -1.0
-    angular.z.max_acceleration: 5.0
-    angular.z.min_acceleration: -1.0
-    angular.z.max_jerk: 0.0
-    angular.z.min_jerk: 0.0
+    angular.z.max_velocity: 2.0
+    angular.z.min_velocity: -2.0
+    angular.z.max_acceleration: 2.0
+    angular.z.min_acceleration: -2.0

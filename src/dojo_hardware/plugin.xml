@@ -1,0 +1,13 @@
+<library path="dojo_hardware">
+
+  <class
+    name="dojo_hardware/DiffBotSystemHardware"
+    type="dojo_hardware::DiffBotSystemHardware"
+    base_class_type="hardware_interface::SystemInterface">
+    <description>
+      Differential drive hardware interface using serial/Arduino.
+    </description>
+
+  </class>
+
+</library>

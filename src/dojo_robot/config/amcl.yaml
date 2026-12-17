@@ -7,7 +7,7 @@
     alpha5: 0.2
     base_frame_id: "dojo_robot/base_footprint"            
     global_frame_id: "map"
-    odom_frame_id: "dojo_robot/odom"
+    odom_frame_id: "/dojo_robot/odom"
     laser_model_type: "likelihood_field"    
     max_beams: 100
     max_particles: 2000                      
